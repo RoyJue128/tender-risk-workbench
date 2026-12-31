@@ -1,0 +1,5 @@
+# 本机 Orca 1.4.326 可识别以下策略。默认没有激活的命令。
+setupAgentStartupPolicy: wait-for-setup
+# 人工审查脚本和项目钩子信任设置后方可启用预演。
+# scripts:
+#   setup: ./scripts/worktree-init.sh --dry-run
