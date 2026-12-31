@@ -1,0 +1,20 @@
+# Local configuration and application data
+.env
+.env.*
+!.env.example
+.local-data/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+.DS_Store
