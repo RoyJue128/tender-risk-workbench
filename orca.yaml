@@ -1,0 +1,5 @@
+# 仅使用本机 Orca 1.4.326 确认支持的字段。
+# 首次在本仓库启用 scripts.setup 需经人工审查并确认项目钩子信任设置。
+setupAgentStartupPolicy: wait-for-setup
+scripts:
+  setup: bash scripts/worktree-init.sh --apply
