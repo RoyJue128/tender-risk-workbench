@@ -25,7 +25,7 @@
 | `.worktreeinclude` | 全部注释，默认不复制任何文件 | 仅放行 `.env.example` | 仅将公开示例文件同步到新 worktree，严禁放行真实 `.env` 或任何含凭据文件。 |
 | `.github/workflows/ci.yml` | 框架初始化阶段未自带项目 CI | 新增针对 `main` 的 `pull_request` / `push` 工作流，包含固定命名的 `quality-gate`（锁文件安装后调用 `./scripts/check.sh`）与 `secret-scan`（`gitleaks/gitleaks-action@v2`，`fetch-depth: 0`，无 `continue-on-error`） | 提供远端不可绕过的质量门禁与密钥扫描阻断；需在 GitHub 分支保护规则中将 `quality-gate` 与 `secret-scan` 设为必过状态检查。 |
 | `.github/pull_request_template.md` | 框架初始化阶段未自带 GitHub PR 模板 | 新增企业规范 PR 模板，显式隔离「Agent 改动与实测证据区」和「人类测试与审批区（禁止 AI 代写）」，纳入需求 ID、Spec SHA、风险、回滚与证据路径 | 与 `AGENTS.md` 及 `docs/sdlc/` 门禁契约保持一致，防止 AI 代填人工测试与审批区。 |
-| `AGENTS.md` | 框架通用协作约定，未指定需求来源 | 在原有条目之间新增一条「需求来源」约定：需求一律经 `./scripts/req.sh <需求编号>` 只读读取，不得修改需求池、不得另找来源，读取失败即停止 | 让各阶段 Agent 无需在提示词中交代需求位置；其余原文未改。框架 `verify-project.sh` 会持续报告该文件差异，属已登记的受控偏差。 |
+| `AGENTS.md` | 框架通用协作约定，未指定需求来源与平台确认 | 新增「需求来源」与「G1 需求确认流程」两条约定，并把首条中的人类授权改为「在平台上决定、台账登记平台记录」（对齐框架 1.0.1） | 让各阶段 Agent 无需在提示词中交代需求位置；其余原文未改。框架 `verify-project.sh` 会持续报告该文件差异，属已登记的受控偏差。 |
 
 ## 3. 需求来源
 
@@ -33,6 +33,7 @@
 | --- | --- |
 | 需求平台 | 飞书多维表格「研发需求池」。业务方通过「需求提交」表单提出；项目负责人评审受理时填写需求编号（如 `TND-101`）、优先级，并将状态改为「已受理」。 |
 | 读取方式 | `./scripts/req.sh <需求编号>`：经 `lark-cli` 以项目负责人授权的用户身份只读查询，按编号精确匹配；未找到、编号重复、未配置或读取失败均以非零退出码阻断。 |
-| 本机配置 | `~/.config/tender-risk-workbench/requirement-source.env`（可用环境变量 `REQ_SOURCE_CONF` 覆盖），键为 `REQ_LARK_PROFILE`、`REQ_BASE_TOKEN`、`REQ_TABLE_ID`。仅含位置标识、不含凭据，因本仓库公开而不入库；凭据由 `lark-cli` 保存在系统钥匙串。脚本逐行解析该文件，不执行其内容。 |
-| 写回边界 | Agent 不得修改需求内容。状态、证据包路径、PR 链接等回写须项目负责人单独授权后另行接入，当前未启用。 |
-| 替换平台 | 换成禅道、云效、Jira 等平台时，只需替换 `scripts/req.sh` 的查询实现并保持输出格式，`AGENTS.md` 与各阶段规则不变。 |
+| 本机配置 | `~/.config/tender-risk-workbench/requirement-source.env`（可用环境变量 `REQ_SOURCE_CONF` 覆盖），键为 `REQ_LARK_PROFILE`、`REQ_BASE_TOKEN`、`REQ_TABLE_ID`，以及 G1 核验用的 `REQ_APPROVERS`（人类确认人飞书显示名，逗号分隔）、`REQ_BOT_OPERATOR`（Agent 写回所用应用身份在修改记录中的显示名）。仅含位置标识、不含凭据，因本仓库公开而不入库；凭据由 `lark-cli` 保存在系统钥匙串。脚本逐行解析该文件，不执行其内容。 |
+| 写回边界 | Agent 不得修改业务方填写的需求内容。`./scripts/req-submit.py` 以应用身份（飞书应用 `Roy CLI`，已授予该表格编辑权限）只写「需求摘要」「需求文档链接」，并把状态从「已受理」「退回修改」「待确认」改为「待确认」；其余字段与状态一律不写。 |
+| G1 确认 | 业务方在飞书需求池阅读摘要后，亲自把状态改为「需求已确认」或「退回修改」（退回时填「确认意见」）。`./scripts/req-confirm.py` 读取平台修改记录核验：最近一次状态变更须为上述二者之一；操作人须在 `REQ_APPROVERS` 名单内且不是 `REQ_BOT_OPERATOR`；确认前须有「待确认」提交；确认后摘要或链接被改则确认失效；当前值须与提交时一致。核验通过后按框架 1.0.1 生成台账行，`--apply` 写入 `docs/sdlc/<需求编号>/decisions.md`，同一平台记录不重复登记；1.0.0 格式的空台账会自动升级为 1.0.1 格式。平台修改记录有数秒到数十秒的同步延迟，脚本检测到未同步时会提示稍后重试。 |
+| 替换平台 | 换成禅道、云效、Jira 等平台时，只需替换 `scripts/req.sh` 与 `scripts/reqsource.py` 的平台访问实现并保持输出格式，`AGENTS.md` 与各阶段规则不变。 |
