@@ -1,6 +1,6 @@
 # 项目工具版本与受控偏差登记
 
-本文档作为项目级补充台账，配合只读基线 [docs/sdlc/tool-versions.md](./tool-versions.md)（`enterprise-ai-sdlc` `1.0.0`，Framework HEAD `a22ae302206057fc824f9e539c0aad9eb606896e`）使用，记录本仓库锁定的工程工具版本，以及相对通用框架骨架按项目实际落地所做的受控偏差。
+本文档作为项目级补充台账，配合只读基线 [docs/sdlc/tool-versions.md](./tool-versions.md)（`enterprise-ai-sdlc` `1.0.1`，Framework HEAD `8424623c58b4006145af903c278c51db99317482`；2027-01-02 由 `1.0.0` 升级，1.0.1 仅改台账规则、门禁说明与执行约束，项目骨架文件未变）使用，记录本仓库锁定的工程工具版本，以及相对通用框架骨架按项目实际落地所做的受控偏差。
 
 ## 1. 锁定工具版本
 
@@ -26,6 +26,8 @@
 | `.github/workflows/ci.yml` | 框架初始化阶段未自带项目 CI | 新增针对 `main` 的 `pull_request` / `push` 工作流，包含固定命名的 `quality-gate`（锁文件安装后调用 `./scripts/check.sh`）与 `secret-scan`（`gitleaks/gitleaks-action@v2`，`fetch-depth: 0`，无 `continue-on-error`） | 提供远端不可绕过的质量门禁与密钥扫描阻断；需在 GitHub 分支保护规则中将 `quality-gate` 与 `secret-scan` 设为必过状态检查。 |
 | `.github/pull_request_template.md` | 框架初始化阶段未自带 GitHub PR 模板 | 新增企业规范 PR 模板，显式隔离「Agent 改动与实测证据区」和「人类测试与审批区（禁止 AI 代写）」，纳入需求 ID、Spec SHA、风险、回滚与证据路径 | 与 `AGENTS.md` 及 `docs/sdlc/` 门禁契约保持一致，防止 AI 代填人工测试与审批区。 |
 | `AGENTS.md` | 框架通用协作约定，未指定需求来源与平台确认 | 新增「需求来源」与「G1 需求确认流程」两条约定，并把首条中的人类授权改为「在平台上决定、台账登记平台记录」（对齐框架 1.0.1） | 让各阶段 Agent 无需在提示词中交代需求位置；其余原文未改。框架 `verify-project.sh` 会持续报告该文件差异，属已登记的受控偏差。 |
+
+框架 `scripts/verify-project.sh` 会报告 `AGENTS.md`、`orca.yaml`、`.worktreeinclude`、`scripts/worktree-init.sh`、`scripts/check.sh` 共 5 处差异，均为上表已登记的受控偏差，不代表校验通过，也不应为消除提示而改回框架默认。
 
 ## 3. 需求来源
 
