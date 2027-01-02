@@ -7,5 +7,5 @@
 - `./scripts/worktree-init.sh` 默认预演，`./scripts/check.sh` 是未接入的必检入口。由人类审查项目初始化步骤和必检实现后再启用。在此之前不能宣称测试或门禁通过。
 - 需求来源是飞书「研发需求池」。读取需求一律运行 `./scripts/req.sh <需求编号>`（只读），以其输出作为需求原文；不得修改需求池内容，不得自行另找来源。脚本报未配置或读取失败时停止并报告。
 - G1 需求确认流程：起草 `01-requirement.md` 并提交 G1 PR 后，写一页摘要，运行 `./scripts/req-submit.py <需求编号> --summary-file <摘要文件> --doc-url <PR 链接>` 提交业务方确认（应用身份写回，只写摘要、链接和「待确认」状态）；业务方在飞书把状态改为「需求已确认」后，运行 `./scripts/req-confirm.py <需求编号> --version <目标版本> --risk <风险等级> --apply` 生成台账行并提交到同一 PR（该脚本同时以应用身份回写「G1 通过时间」）。Orca 自动化每 2 分钟以 `./scripts/req-pending.py` 做前置检查，有待登记需求时会唤醒产品经理 Bot 执行这一步，无需人再通知。核验失败（未确认、退回修改、确认人不符或确认后内容被改）即停止并报告，不得绕过。
-- 自动接棒：上一棒完成后由 Orca 定时巡检 `./scripts/sdlc-next.py <g2|dev|review>` 唤醒下一棒，无需人转达。被唤醒后第一步先认领：G2 运行 `./scripts/req-status.py <需求编号> 规格中`，实现运行 `./scripts/req-status.py <需求编号> 开发中`，评审给 PR 加标签 `g4-review`；认领失败说明已被他人认领或状态不符，停止并报告。`req-status.py` 只能推进进度状态，「需求已确认」「退回修改」「已上线」「已关闭」等决定只能由人在飞书修改。
+- 研发内部自动接棒（纯 GitHub 事件，与飞书解耦）：下游 Bot 连接 GitHub 后，由 `github.pr_merged`、`github.pr_opened`、`github.ci_failed` 事件唤醒。唤醒后先同步 main 并运行 `./scripts/route.py --pr <编号> --event <事件> --bot "<本岗Bot名>"`；若 `matched` 为 `false` 则只回复一句「非本岗任务，已跳过」并结束，为 `true` 则按指令新建独立 worktree 开工。`./scripts/req-status.py` 仅用于单向同步进度（规格中、开发中、验收中）给业务方查看，同步失败不阻断研发；「需求已确认」「退回修改」「已上线」「已关闭」等决定只能由人在飞书修改。
 - 自动修复最多重试 2 次。权限不足、范围扩大、必检缺项或冲突立即停止并报告证据路径。
