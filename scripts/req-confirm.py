@@ -8,23 +8,33 @@
   1. 取该记录最近一次「状态」变更；只有改为「需求已确认」（结论：通过）或「退回修改」（结论：拒绝）才登记。
   2. 该次变更的操作人必须在本机配置 REQ_APPROVERS 名单内，且不是 Agent 写回用的应用身份 REQ_BOT_OPERATOR。
   3. 确认之前必须先有一次「待确认」提交；确认之后摘要或文档链接若被改过，视为确认失效。
-不带 --apply 只打印台账行；带 --apply 写入 docs/sdlc/<需求编号>/decisions.md（同一平台记录不重复登记）。
+不带 --apply 只打印台账行；带 --apply 写入 docs/sdlc/<需求编号>/decisions.md（同一平台记录不重复登记），
+结论为通过时再以应用身份回写飞书「G1 通过时间」（交付周期起点，也是 req-pending.py 的已处理标记）。
 退出码：0 成功；1 未确认、确认无效或平台失败；2 参数错误或未配置。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from reqsource import Blocked, Failed, check_id, find_record, history, load_conf, run, single
+from reqsource import Blocked, Failed, check_id, find_record, history, lark, load_conf, run, single
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TZ = timezone(timedelta(hours=8))
 DECIDED = {"需求已确认": "通过", "退回修改": "拒绝"}
 CONTENT_FIELDS = {"需求摘要", "需求文档链接"}
+G1_TIME_FIELD = "G1 通过时间"
+SYNC_RETRIES = 6
+SYNC_WAIT_SECONDS = 10
+
+
+class NotSynced(Failed):
+    """平台修改记录尚未同步到最新，可稍后重试。"""
 DEFAULT_MODE = "个人先行：自审 + 独立 Agent 辅审，尚无第二位人类审批"
 DEFAULT_ROLE = "项目负责人，兼任业务方与产品负责人"
 
@@ -107,13 +117,14 @@ def upgrade_if_old(text: str) -> str:
     return "\n".join(parts) + "\n"
 
 
-def apply_row(req_id: str, row: str, platform_key: str) -> Path:
+def apply_row(req_id: str, row: str, platform_key: str) -> tuple[Path, bool]:
+    """写入台账行，返回 (台账路径, 是否新写入)；同一平台记录已登记时不重复写入。"""
     path = REPO_ROOT / "docs" / "sdlc" / req_id / "decisions.md"
     if not path.is_file():
         raise Blocked(f"未找到台账 {path.relative_to(REPO_ROOT)}，请先初始化证据包。")
     text = upgrade_if_old(path.read_text(encoding="utf-8"))
     if platform_key in text:
-        raise Failed("该平台记录已登记过，不重复写入。")
+        return path, False
     lines = text.splitlines()
     sep_idx = next(i for i, line in enumerate(lines) if line.startswith("|---"))
     insert_at = sep_idx + 1
@@ -124,7 +135,41 @@ def apply_row(req_id: str, row: str, platform_key: str) -> Path:
         insert_at += 1
     lines.insert(insert_at, row)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return path
+    return path, True
+
+
+def verify(conf: dict[str, str], req_id: str, approvers: set[str], bot_operator: str):
+    """核验最近一次状态变更；平台修改记录未同步时抛出 NotSynced。"""
+    record_id, record = find_record(conf, req_id)
+    events = history(conf, record_id)
+    status_events = [(e, status_change(e)) for e in events if status_change(e)]
+    if not status_events:
+        raise NotSynced(f"{req_id} 没有任何状态变更记录。")
+    event, (before, after) = status_events[0]
+    current = single(record.get("状态"))
+    if current != after:
+        raise NotSynced(f"平台修改记录尚未同步（当前状态「{current}」，最近记录为「{after}」），请稍等几秒后重试。")
+    if after not in DECIDED:
+        raise Failed(f"{req_id} 尚未确认：最近一次状态变更为「{before}」→「{after}」。")
+
+    operator = str(event.get("operator") or "")
+    if operator == bot_operator:
+        raise Failed(f"状态由应用身份「{operator}」改为「{after}」，Agent 的操作不构成人类确认。")
+    if operator not in approvers:
+        raise Failed(f"状态由「{operator}」改为「{after}」，此人不在确认人名单内，不构成确认。")
+
+    submits = [e for e, sc in status_events if e["rev"] < event["rev"] and sc[1] == "待确认"]
+    if not submits:
+        raise NotSynced("确认之前没有「待确认」提交记录，请先用 req-submit.py 提交摘要。")
+    if any(e["rev"] > event["rev"] and touches_content(e) for e in events):
+        raise Failed("确认之后需求摘要或文档链接又被修改，确认已失效，请重新提交并确认。")
+    # 平台修改记录可能滞后，再用当前值与提交时的值比对，确保业务方确认的就是现在这份内容。
+    for name in sorted(CONTENT_FIELDS):
+        submitted_value = value_at(events, name, submits[0]["rev"])
+        if submitted_value != single(record.get(name)):
+            raise Failed(f"「{name}」与提交确认时的内容不一致，确认已失效，请重新提交并确认。")
+
+    return record_id, record, event, before, after, operator
 
 
 def main() -> None:
@@ -151,34 +196,14 @@ def main() -> None:
     if not bot_operator:
         raise Blocked("本机配置缺少 REQ_BOT_OPERATOR（Agent 写回所用应用身份的显示名）。")
 
-    record_id, record = find_record(conf, req_id)
-    events = history(conf, record_id)
-    status_events = [(e, status_change(e)) for e in events if status_change(e)]
-    if not status_events:
-        raise Failed(f"{req_id} 没有任何状态变更记录。")
-    event, (before, after) = status_events[0]
-    current = single(record.get("状态"))
-    if current != after:
-        raise Failed(f"平台修改记录尚未同步（当前状态「{current}」，最近记录为「{after}」），请稍等几秒后重试。")
-    if after not in DECIDED:
-        raise Failed(f"{req_id} 尚未确认：最近一次状态变更为「{before}」→「{after}」。")
-
-    operator = str(event.get("operator") or "")
-    if operator == bot_operator:
-        raise Failed(f"状态由应用身份「{operator}」改为「{after}」，Agent 的操作不构成人类确认。")
-    if operator not in approvers:
-        raise Failed(f"状态由「{operator}」改为「{after}」，此人不在确认人名单内，不构成确认。")
-
-    submits = [e for e, sc in status_events if e["rev"] < event["rev"] and sc[1] == "待确认"]
-    if not submits:
-        raise Failed("确认之前没有「待确认」提交记录，请先用 req-submit.py 提交摘要。")
-    if any(e["rev"] > event["rev"] and touches_content(e) for e in events):
-        raise Failed("确认之后需求摘要或文档链接又被修改，确认已失效，请重新提交并确认。")
-    # 平台修改记录可能滞后，再用当前值与提交时的值比对，确保业务方确认的就是现在这份内容。
-    for name in sorted(CONTENT_FIELDS):
-        submitted_value = value_at(events, name, submits[0]["rev"])
-        if submitted_value != single(record.get(name)):
-            raise Failed(f"「{name}」与提交确认时的内容不一致，确认已失效，请重新提交并确认。")
+    for attempt in range(1, SYNC_RETRIES + 1):
+        try:
+            record_id, record, event, before, after, operator = verify(conf, req_id, approvers, bot_operator)
+            break
+        except NotSynced as exc:
+            if attempt == SYNC_RETRIES:
+                raise Failed(f"{exc}（已等待平台同步 {SYNC_RETRIES} 次仍未就绪，请稍后重试）") from exc
+            time.sleep(SYNC_WAIT_SECONDS)
 
     platform_key = f"记录 {record_id} rev {event['rev']}"
     decisions_path = REPO_ROOT / "docs" / "sdlc" / req_id / "decisions.md"
@@ -189,8 +214,14 @@ def main() -> None:
     print(f"核验通过：{operator} 于平台记录 rev {event['rev']} 将状态改为「{after}」（结论：{DECIDED[after]}）。")
     print(row)
     if args.apply:
-        path = apply_row(req_id, row, platform_key)
-        print(f"已登记到 {path.relative_to(REPO_ROOT)}。")
+        path, written = apply_row(req_id, row, platform_key)
+        where = path.relative_to(REPO_ROOT)
+        print(f"已登记到 {where}。" if written else f"该平台记录已在 {where} 登记过，未重复写入。")
+        if DECIDED[after] == "通过" and not single(record.get(G1_TIME_FIELD)):
+            when = datetime.fromtimestamp(int(event["create_time"]), TZ).strftime("%Y-%m-%d %H:%M:%S")
+            lark(conf, "bot", "+record-upsert", "--record-id", record_id,
+                 "--json", json.dumps({G1_TIME_FIELD: when}, ensure_ascii=False))
+            print(f"已用应用身份回写「{G1_TIME_FIELD}」= {when}（交付周期起点，也是巡检的已处理标记）。")
 
 
 if __name__ == "__main__":
