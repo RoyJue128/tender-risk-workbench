@@ -1,11 +1,11 @@
 <!-- enterprise-ai-sdlc:v1 TND-101 00-index -->
 # TND-101 · 证据索引
 
-项目根相对路径 `docs/sdlc/TND-101/`。候选版本 `0.2.0`，风险 `中`，负责人 `roy`（研发负责人；G1 业务确认以飞书「研发需求池」平台记录为准），实际协作模式 `待 req-confirm.py 核验登记`（个人先行时照实标记「自审 + 独立 Agent 辅审，尚无第二位人类审批」并记录辅审状态），框架来源见 [版本](../tool-versions.md)。
+项目根相对路径 `docs/sdlc/TND-101/`。候选版本 `0.2.0`，风险 `中`，负责人 `roy`（研发负责人；G1 业务确认以飞书「研发需求池」平台记录为准），实际协作模式 `个人先行：自审 + 独立 Agent 辅审，尚无第二位人类审批`（见 `decisions.md` `DEC-001`），框架来源见 [版本](../tool-versions.md)。
 
 | 阶段 | 文件 | 状态及决策号 |
 |---|---|---|
-| G1 | [需求](01-requirement.md) | 待业务方在飞书确认（决策号待 `req-confirm.py --apply` 登记） |
+| G1 | [需求](01-requirement.md) | 通过（DEC-001） |
 | G2 | [设计](02-spec.md) | 待填 |
 | G3 | [任务](03-tasks.md) | 待填 |
 | G4 | [实现](04-implementation.md) · [PR](05-pr.md) | 待填 |
