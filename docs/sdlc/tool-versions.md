@@ -1,5 +1,5 @@
 # enterprise-ai-sdlc
 
-- VERSION: 1.0.0
-- Framework HEAD: a22ae302206057fc824f9e539c0aad9eb606896e
+- VERSION: 1.0.1
+- Framework HEAD: 8424623c58b4006145af903c278c51db99317482
 - Framework worktree: clean
